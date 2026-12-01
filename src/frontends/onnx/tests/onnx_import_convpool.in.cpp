@@ -1794,6 +1794,28 @@ OPENVINO_TEST(${BACKEND_NAME}, onnx_model_convtranspose_output_shape_with_batch_
     test_case.run();
 }
 
+OPENVINO_TEST(${BACKEND_NAME}, onnx_model_convtranspose_output_shape_odd_pad_opset7) {
+    // Before opset 11 the odd part of the padding generated for output_shape goes to the end.
+    // Expected output from ONNX Runtime 1.13.1. Since 1.14.0 ONNX Runtime applies the rule of opset 11
+    // to every opset and gives a different output for this model.
+    auto model = convert_model("convtranspose_output_shape_odd_pad_opset7.onnx");
+
+    ASSERT_EQ(model->get_output_shape(0), (ov::Shape{1, 1, 6, 6}));
+
+    auto test_case = ov::test::TestCase(model, s_device);
+
+    test_case.add_input<float>({0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f});
+    test_case.add_input<float>({1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f});
+
+    test_case.add_expected_output<float>(
+        ov::Shape{1, 1, 6, 6},
+        {0.0f,  0.0f,  1.0f,  2.0f,  5.0f,  4.0f,  0.0f,  0.0f,  4.0f,  5.0f,  14.0f,  10.0f,
+         3.0f,  6.0f,  20.0f, 16.0f, 40.0f, 26.0f, 12.0f, 15.0f, 34.0f, 20.0f, 44.0f,  25.0f,
+         27.0f, 36.0f, 80.0f, 46.0f, 100.0f, 56.0f, 24.0f, 30.0f, 64.0f, 35.0f, 74.0f,  40.0f});
+
+    test_case.run();
+}
+
 namespace {
 // ONNX spec example
 const Shape max_unpool_spec_in_shape{1, 1, 2, 2};

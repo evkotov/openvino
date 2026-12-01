@@ -22,7 +22,7 @@ using ov::CoordinateDiff;
 using ov::Shape;
 using ov::Strides;
 
-namespace ov::frontend::onnx::ai_onnx::opset_1 {
+namespace ov::frontend::onnx::ai_onnx {
 namespace {
 ov::Output<ov::Node> make_group_conv_backprop(const ov::Output<ov::Node>& data,
                                               const ov::Output<ov::Node>& filters,
@@ -120,9 +120,10 @@ ov::Output<ov::Node> get_prepared_bias(const ov::Output<ov::Node>& bias, const o
 
     return std::make_shared<v1::Reshape>(bias, bias_shape_node, false);
 }
-}  // namespace
 
-ov::OutputVector conv_transpose(const ov::frontend::onnx::Node& node) {
+// Since opset 11 the odd part of the padding generated for output_shape goes to the beginning unless
+// auto_pad is SAME_UPPER; before opset 11 it goes to the end unless auto_pad is SAME_UPPER.
+ov::OutputVector conv_transpose_impl(const ov::frontend::onnx::Node& node, bool odd_pad_at_end) {
     const ov::OutputVector& inputs = node.get_ov_inputs();
 
     CHECK_VALID_NODE(node,
@@ -218,6 +219,10 @@ ov::OutputVector conv_transpose(const ov::frontend::onnx::Node& node) {
             // (ONNX Runtime default for non-SAME modes)
             pads_begin[i] = total_pad - total_pad / 2;
             pads_end[i] = total_pad / 2;
+            if (odd_pad_at_end) {
+                pads_begin[i] = total_pad / 2;
+                pads_end[i] = total_pad - total_pad / 2;
+            }
         }
 
         // Override auto_pad_type to EXPLICIT since we've calculated explicit pads
@@ -285,5 +290,19 @@ ov::OutputVector conv_transpose(const ov::frontend::onnx::Node& node) {
 
     return {std::make_shared<v1::Add>(conv_node, reshaped_bias)};
 }
-ONNX_OP("ConvTranspose", OPSET_SINCE(1), ai_onnx::opset_1::conv_transpose);
-}  // namespace ov::frontend::onnx::ai_onnx::opset_1
+}  // namespace
+
+namespace opset_1 {
+ov::OutputVector conv_transpose(const ov::frontend::onnx::Node& node) {
+    return conv_transpose_impl(node, convpool::get_auto_pad(node) != ov::op::PadType::SAME_UPPER);
+}
+ONNX_OP("ConvTranspose", OPSET_RANGE(1, 10), ai_onnx::opset_1::conv_transpose);
+}  // namespace opset_1
+
+namespace opset_11 {
+ov::OutputVector conv_transpose(const ov::frontend::onnx::Node& node) {
+    return conv_transpose_impl(node, false);
+}
+ONNX_OP("ConvTranspose", OPSET_SINCE(11), ai_onnx::opset_11::conv_transpose);
+}  // namespace opset_11
+}  // namespace ov::frontend::onnx::ai_onnx
